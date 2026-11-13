@@ -54,6 +54,17 @@ export const DEFAULT_CONFIG = {
     evoSubscription: "EVOBUNDLE26S",
     evoQuizSubscription: "TQEVO26S",
   },
+  // Sale calendar, all times PST. From each start until the next one, the
+  // auto-applied code is the tier's (SAVE300PRO, SAVE300TQEVO...), which also
+  // covers the $0 subscription. Before the first start, or after an entry
+  // with an empty tier, the discount codes above apply. Canada never gets a sale.
+  saleSchedule: [
+    { start: "2026-11-01T00:00:00-08:00", tier: "SAVE200" },
+    { start: "2026-11-06T00:00:00-08:00", tier: "SAVE300" },
+    { start: "2026-11-10T00:00:00-08:00", tier: "SAVE200" },
+    { start: "2026-11-13T00:00:00-08:00", tier: "SAVE300" },
+    { start: "2026-12-08T00:00:00-08:00", tier: "SAVE200" },
+  ],
 };
 
 // Metaobject field key → config key
@@ -144,6 +155,27 @@ const parseJson = (value) => {
 
 const isCode = (value) => typeof value === "string" && value.trim() !== "";
 
+// An empty tier is allowed: it ends the sale from that start
+const TIER = /^[A-Z0-9]*$/;
+
+// Full ISO time with an explicit offset, e.g. 2026-11-06T00:00:00-08:00, so a
+// loose date like "Nov 32" is rejected and the buyer's time zone never matters
+const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
+const isStart = (start) => ISO_WITH_OFFSET.test(start) && Number.isFinite(Date.parse(start));
+
+// A schedule from the admin replaces the built-in one only when every entry is
+// valid, so one typo can never leave checkout half on the old calendar
+const toSchedule = (value) => {
+  const list = parseJson(value);
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const entries = list.map((entry) => ({
+    start: typeof entry?.start === "string" ? entry.start.trim() : "",
+    tier: typeof entry?.tier === "string" ? entry.tier.trim().toUpperCase() : null,
+  }));
+  const valid = entries.every(({ start, tier }) => isStart(start) && tier !== null && TIER.test(tier));
+  return valid ? entries : null;
+};
+
 const toImage = (reference) => {
   const image = reference?.__typename === "MediaImage" ? reference.image : null;
   const { url, width, height } = image ?? {};
@@ -160,6 +192,7 @@ export function mergeConfig(defaults, fields) {
     helmetProducts: { ...defaults.helmetProducts },
     helmetProductType: defaults.helmetProductType,
     subscriptionSellingPlans: defaults.subscriptionSellingPlans,
+    saleSchedule: defaults.saleSchedule,
   };
   if (!Array.isArray(fields)) return config;
 
@@ -181,6 +214,8 @@ export function mergeConfig(defaults, fields) {
       if (isCode(value)) config.helmetProductType = value.trim();
     } else if (key === "subscription_selling_plans") {
       config.subscriptionSellingPlans = addIds(defaults.subscriptionSellingPlans, value, SELLING_PLAN_GID, "gid://shopify/SellingPlan/");
+    } else if (key === "sale_schedule") {
+      config.saleSchedule = toSchedule(value) ?? defaults.saleSchedule;
     }
   }
   return config;
@@ -242,3 +277,34 @@ export function detectHelmets(lines, { variants, helmetProducts, helmetProductTy
 
 export const hasSubscriptionPlan = (lines, { subscriptionSellingPlans }) =>
   lines.some((line) => subscriptionSellingPlans.includes(line?.merchandise?.sellingPlan?.id));
+
+// The code to auto-apply for a complete PRO or EVO bundle, and the one to try
+// if Shopify rejects it. During a sale the sale code (e.g. SAVE300TQPRO) comes
+// first, with no fallback.
+export function pickBundleCodes({ model, isQuizTaker, isSubscription, saleTier, codes }) {
+  const plainCode = isQuizTaker ? codes[`${model}Quiz`] : codes[model];
+  const subscriptionCode = isQuizTaker ? codes[`${model}QuizSubscription`] : codes[`${model}Subscription`];
+  const regularCode = isSubscription ? subscriptionCode : plainCode;
+
+  // No regular-code fallback during a sale: a buyer who reaches checkout then
+  // gets the sale code or nothing, never the pre-sale bundle code
+  if (saleTier) {
+    return { targetCode: `${saleTier}${isQuizTaker ? "TQ" : ""}${model.toUpperCase()}`, fallbackCode: null };
+  }
+  return { targetCode: regularCode, fallbackCode: plainCode };
+}
+
+// The tier of the latest schedule entry that has started, or null when no sale
+// is running (none started yet, or the latest one has an empty tier)
+export function activeSaleTier(schedule, now = Date.now()) {
+  let tier = null;
+  let latest = -Infinity;
+  for (const entry of schedule) {
+    const start = Date.parse(entry.start);
+    if (start <= now && start > latest) {
+      latest = start;
+      tier = entry.tier || null;
+    }
+  }
+  return tier;
+}

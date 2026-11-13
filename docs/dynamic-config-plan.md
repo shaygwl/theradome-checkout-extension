@@ -84,6 +84,20 @@ If marketing later needs brand-new conditions (for example a market-specific ban
 
 Nothing needs a deploy, and new codes don't need adding anywhere to stay safe. Codes already applied from the cart (`BFPROBUNDLE26`, `BFPROBUNDLE26S`, …) are always left alone.
 
+**Sale calendar.** When checkout has no code, the extension picks the bundle code by date. `saleSchedule` in `src/config.js` holds the Nov–Dec 2026 calendar (all times PST): from each start until the next, the code is the tier plus `PRO`/`EVO`, or `TQPRO`/`TQEVO` for quiz takers, e.g. `SAVE300TQEVO`. The sale code also covers the $0 subscription. During a sale only the sale code is tried; the regular codes are never used as a fallback. Canada (shipping country CA, or a CAD checkout) never gets a sale code.
+
+To change the calendar without a deploy, fill `sale_schedule` with the whole calendar. It replaces the built-in one, and is ignored unless every entry is valid. Each `start` must be a full ISO time with an offset. An empty `tier` ends the sale from that start:
+
+```json
+[
+  {"start": "2026-11-01T00:00:00-08:00", "tier": "SAVE200"},
+  {"start": "2026-11-06T00:00:00-08:00", "tier": "SAVE300"},
+  {"start": "2027-01-05T00:00:00-08:00", "tier": ""}
+]
+```
+
+The calendar uses the buyer's device clock, so a device set to the wrong date can get a neighbouring period's code. Each discount's own active dates in Shopify still apply.
+
 If you also want a removed code to come back as the sale code rather than the standard one:
 1. Set `discount_codes` to the sale codes, for example `{"pro":"BFPROBUNDLE26","pro_subscription":"BFPROBUNDLE26S","evo":"BFEVOBUNDLE26","evo_subscription":"BFEVOBUNDLE26S"}`. Keys you leave out, such as the quiz codes, keep their defaults.
 2. If the sale helmet is a separate product with a different product type, add it to `pro_helmet_products` / `evo_helmet_products`.
@@ -107,6 +121,7 @@ Field types:
 | `pro_helmet_products`, `evo_helmet_products` | Product (list) |
 | `helmet_product_type` | Single line text |
 | `subscription_selling_plans` | Single line text (list) |
+| `sale_schedule` | JSON, a list of `{"start": "<ISO time with offset>", "tier": "SAVE200"}`. See *Running a sale*. |
 
 Then add one entry with the handle **`default`**. Leave any field empty to keep today's value for it.
 

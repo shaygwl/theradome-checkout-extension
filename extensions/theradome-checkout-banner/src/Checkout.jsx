@@ -1,7 +1,7 @@
 import "@shopify/ui-extensions/preact";
 import { render } from "preact";
 import { useEffect } from "preact/hooks";
-import { detectHelmets, hasSubscriptionPlan, hasVariant, useCheckoutConfig } from "./config.js";
+import { activeSaleTier, detectHelmets, hasSubscriptionPlan, hasVariant, pickBundleCodes, useCheckoutConfig } from "./config.js";
 
 export default async () => {
   render(<Extension />, document.body);
@@ -56,19 +56,23 @@ function Extension() {
   // the one the buyer wanted.
   const hasAnyCode = discountCodes.length > 0;
 
+  // During a sale on the calendar the sale code is tried first (it covers the
+  // $0 subscription too). Canada never gets a sale. Before the buyer enters an
+  // address the country is unknown, so a CAD checkout also counts as Canada.
+  const country = shippingAddress?.countryCode ?? shopify.localization.country.value?.isoCode;
+  const isCanada = country === "CA" || shopify.localization.currency.value?.isoCode === "CAD";
+  const saleTier = ready && !isCanada ? activeSaleTier(config.saleSchedule) : null;
+
   // Set target discount code ONLY if a complete bundle is present. Waits for
   // the config so a fallback code is never applied ahead of the configured one.
-  // With the $0 subscription plan in the cart the S code is tried first, and
-  // the regular code is the fallback if Shopify rejects it.
-  let targetCode = null;
-  let fallbackCode = null;
-  if (ready && isProBundleComplete) {
-    fallbackCode = isQuizTaker ? codes.proQuiz : codes.pro;
-    targetCode = isSubscription ? (isQuizTaker ? codes.proQuizSubscription : codes.proSubscription) : fallbackCode;
-  } else if (ready && isEvoBundleComplete) {
-    fallbackCode = isQuizTaker ? codes.evoQuiz : codes.evo;
-    targetCode = isSubscription ? (isQuizTaker ? codes.evoQuizSubscription : codes.evoSubscription) : fallbackCode;
-  }
+  // With the $0 subscription plan in the cart the S code is the regular choice,
+  // and the plain code is the fallback if Shopify rejects it. During a sale only
+  // the sale code is tried.
+  const model = isProBundleComplete ? "pro" : isEvoBundleComplete ? "evo" : null;
+  const { targetCode, fallbackCode } =
+    ready && model
+      ? pickBundleCodes({ model, isQuizTaker, isSubscription, saleTier, codes })
+      : { targetCode: null, fallbackCode: null };
 
   // Auto-Reapply Logic
   useEffect(() => {
