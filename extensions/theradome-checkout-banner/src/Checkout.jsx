@@ -61,7 +61,6 @@ function Extension() {
   // address the country is unknown, so a CAD checkout also counts as Canada.
   const country = shippingAddress?.countryCode ?? shopify.localization.country.value?.isoCode;
   const isCanada = country === "CA" || shopify.localization.currency.value?.isoCode === "CAD";
-  const saleTier = ready && !isCanada ? activeSaleTier(config.saleSchedule) : null;
 
   // Set target discount code ONLY if a complete bundle is present. Waits for
   // the config so a fallback code is never applied ahead of the configured one.
@@ -69,6 +68,7 @@ function Extension() {
   // and the plain code is the fallback if Shopify rejects it. During a sale only
   // the sale code is tried.
   const model = isProBundleComplete ? "pro" : isEvoBundleComplete ? "evo" : null;
+  const saleTier = ready && !isCanada && model ? activeSaleTier(config.saleSchedule, Date.now(), model) : null;
   const { targetCode, fallbackCode } =
     ready && model
       ? pickBundleCodes({ model, isQuizTaker, isSubscription, saleTier, codes })

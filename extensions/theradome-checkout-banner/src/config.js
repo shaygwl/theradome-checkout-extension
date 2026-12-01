@@ -56,13 +56,15 @@ export const DEFAULT_CONFIG = {
   },
   // Sale calendar, all times PST. From each start until the next one, the
   // auto-applied code is the tier's (SAVE300PRO, SAVE300TQEVO...), which also
-  // covers the $0 subscription. Before the first start, or after an entry
+  // covers the $0 subscription. An optional evoTier gives EVO its own tier;
+  // without it EVO follows tier. Before the first start, or after an entry
   // with an empty tier, the discount codes above apply. Canada never gets a sale.
   saleSchedule: [
     { start: "2026-11-01T00:00:00-08:00", tier: "SAVE200" },
     { start: "2026-11-06T00:00:00-08:00", tier: "SAVE300" },
     { start: "2026-11-10T00:00:00-08:00", tier: "SAVE200" },
     { start: "2026-11-13T00:00:00-08:00", tier: "SAVE300" },
+    { start: "2026-11-30T00:00:00-08:00", tier: "SAVE300", evoTier: "SAVE150" },
     { start: "2026-12-08T00:00:00-08:00", tier: "SAVE200" },
   ],
 };
@@ -168,11 +170,18 @@ const isStart = (start) => ISO_WITH_OFFSET.test(start) && Number.isFinite(Date.p
 const toSchedule = (value) => {
   const list = parseJson(value);
   if (!Array.isArray(list) || list.length === 0) return null;
-  const entries = list.map((entry) => ({
-    start: typeof entry?.start === "string" ? entry.start.trim() : "",
-    tier: typeof entry?.tier === "string" ? entry.tier.trim().toUpperCase() : null,
-  }));
-  const valid = entries.every(({ start, tier }) => isStart(start) && tier !== null && TIER.test(tier));
+  const entries = list.map((entry) => {
+    const evoTier = entry?.evoTier ?? entry?.evo_tier;
+    return {
+      start: typeof entry?.start === "string" ? entry.start.trim() : "",
+      tier: typeof entry?.tier === "string" ? entry.tier.trim().toUpperCase() : null,
+      evoTier: evoTier === undefined ? undefined : typeof evoTier === "string" ? evoTier.trim().toUpperCase() : null,
+    };
+  });
+  const valid = entries.every(
+    ({ start, tier, evoTier }) =>
+      isStart(start) && tier !== null && TIER.test(tier) && evoTier !== null && (evoTier === undefined || TIER.test(evoTier))
+  );
   return valid ? entries : null;
 };
 
@@ -295,15 +304,17 @@ export function pickBundleCodes({ model, isQuizTaker, isSubscription, saleTier, 
 }
 
 // The tier of the latest schedule entry that has started, or null when no sale
-// is running (none started yet, or the latest one has an empty tier)
-export function activeSaleTier(schedule, now = Date.now()) {
+// is running (none started yet, or the latest one has an empty tier). For EVO
+// the entry's evoTier wins when set.
+export function activeSaleTier(schedule, now = Date.now(), model = "pro") {
   let tier = null;
   let latest = -Infinity;
   for (const entry of schedule) {
     const start = Date.parse(entry.start);
     if (start <= now && start > latest) {
       latest = start;
-      tier = entry.tier || null;
+      const evoTier = model === "evo" && entry.evoTier !== undefined ? entry.evoTier : entry.tier;
+      tier = entry.tier ? evoTier || null : null;
     }
   }
   return tier;
