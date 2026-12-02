@@ -65,7 +65,7 @@ export const DEFAULT_CONFIG = {
     { start: "2026-11-10T00:00:00-08:00", tier: "SAVE200" },
     { start: "2026-11-13T00:00:00-08:00", tier: "SAVE300" },
     { start: "2026-11-30T00:00:00-08:00", tier: "SAVE300", evoTier: "SAVE150" },
-    { start: "2026-12-08T00:00:00-08:00", tier: "SAVE200" },
+    { start: "2026-12-01T00:00:00-08:00", tier: "" },
   ],
 };
 
